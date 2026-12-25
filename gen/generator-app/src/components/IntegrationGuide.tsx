@@ -1,25 +1,30 @@
-import { oryukdoIntegrationGuide } from '../utils/sourceBundle';
+import { integrationGuide } from '../utils/sourceBundle';
 import type { Language } from '../utils/locale';
 import type { SchedulerConfig } from '../utils/rtlGenerator';
 
 export function IntegrationGuide({ language, config }: { language: Language; config: SchedulerConfig }) {
   const text = (ko: string, en: string) => language === 'ko' ? ko : en;
-  if (config.platform === 'oryukdo') return <section className="studio-integration-guide" aria-labelledby="integration-guide-title">
-    <h2 id="integration-guide-title">{text('오륙도 Gen3 연결 안내', 'ORYUKDO Gen3 integration guide')}</h2>
+  const oryukdo = config.platform === 'oryukdo';
+  const name = oryukdo ? text('오륙도', 'ORYUKDO') : text('을숙도', 'EULSUKDO');
+  return <section className="studio-integration-guide" aria-labelledby="integration-guide-title">
+    <h2 id="integration-guide-title">{name} {oryukdo ? 'Gen3' : 'Gen2'} {text('연결 안내', 'integration guide')}</h2>
     <p>{language === 'ko'
       ? <>아래 연결 안내는 ZIP에 <code>INTEGRATION.md</code> 파일로 들어 있습니다. 압축을 푼 뒤 AI 코딩 에이전트에게 이렇게 요청해 보세요.</>
       : <>The ZIP includes the guide below as <code>INTEGRATION.md</code>. After unzipping it, try this prompt with your AI coding agent.</>}
     </p>
     <p>{text(
-      '“INTEGRATION.md를 읽고 오륙도를 내 프로젝트에 연결해 줘. 추가로 만들어야 할 모듈도 알려 줘.”',
-      '“Read INTEGRATION.md and connect ORYUKDO to my project. Tell me which modules I still need to build.”',
+      `“INTEGRATION.md를 읽고 ${name}를 내 프로젝트에 연결해 줘. 추가로 만들어야 할 모듈도 알려 줘.”`,
+      `“Read INTEGRATION.md and connect ${name} to my project. Tell me which modules I still need to build.”`,
     )}</p>
-    <pre className="studio-guide-code" style={{ whiteSpace: 'pre-wrap' }}>{oryukdoIntegrationGuide}</pre>
+    <pre className="studio-guide-code" style={{ whiteSpace: 'pre-wrap' }}>{integrationGuide(config)}</pre>
+    {!oryukdo && <EulsukdoDetails language={language} config={config} />}
   </section>;
-  return <section className="studio-integration-guide" aria-labelledby="integration-guide-title">
-    <h2 id="integration-guide-title">{text('Gen2 연결 안내', 'Gen2 integration guide')}</h2>
-    <p>{text('ZIP에는 현재 을숙도 Gen2 스케줄러와 선택한 디코더가 들어갑니다. EX 실행 유닛, 데이터용 물리 레지스터 파일과 메모리는 사용자 프로젝트에서 연결하세요. 기본 ADD/SUB/LW 설정은 예시이며 전체 RV32I 코어가 아닙니다.', 'The ZIP includes the current Gen2 scheduler and selected decoder. Supply EX units, the physical register data file and memory. Default ADD/SUB/LW settings are examples, not a complete RV32I core.')}</p>
-    <details open className="studio-guide-section">
+}
+
+function EulsukdoDetails({ language, config }: { language: Language; config: SchedulerConfig }) {
+  const text = (ko: string, en: string) => language === 'ko' ? ko : en;
+  return <>
+    <details className="studio-guide-section">
       <summary>{text('1. 실행 유닛과 완료 신호', '1. Execution units and completion')}</summary>
       <div className="studio-guide-body">
         <p><code>o_rs_entry_valid / i_rs_entry_get / o_rs_entry_data</code>: {text('valid와 get이 동시에 1인 클록 에지에서 명령을 수락합니다. EX가 대기하면 get을 내립니다. 경로 목록 순서대로 발행 및 WBC 레인이 배정됩니다.', 'Accept on a clock edge with valid and get high. Deassert get while EX is stalled. Issue and WBC lanes follow path-list order.')}</p>
@@ -58,5 +63,5 @@ export function IntegrationGuide({ language, config }: { language: Language; con
         <pre className="studio-guide-code"><code>{`verilator --lint-only -Wno-WIDTH --unroll-count 256 --top-module eulsukdo_example_top RTL/*_top.sv ${config.decoderSource !== 'external' ? 'RTL/*_decoder.sv ' : ''}RTL/eulsukdo_rtl/*.sv`}</code></pre>
       </div>
     </details>
-  </section>;
+  </>;
 }

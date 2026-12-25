@@ -187,6 +187,106 @@ Keep SOURCE_VERSION.json and youngdo_config.json. Revalidate system behavior,
 custom RTL and FPGA timing for your integration.
 `;
 
+// Use the same text for the Studio preview, ZIP and auto-create file page.
+export function integrationGuide(config: SchedulerConfig): string {
+  if (config.platform === 'oryukdo') return oryukdoIntegrationGuide;
+
+  const external = config.decoderSource === 'external';
+  const memoryPath = config.coresList.findIndex(core => core.id === config.memoryCoreId);
+  let lanes = 0;
+  const routing = config.coresList.map((core, index) => {
+    const first = lanes;
+    lanes += core.count;
+    const range = core.count === 1 ? String(first) : first + '–' + (lanes - 1);
+    return `| P${index} | ${core.count} | ${range} |`;
+  });
+
+  return `# EULSUKDO Gen2 integration
+
+Start with youngdo_config.json and RTL/*_eulsukdo_top.sv. Instantiate
+eulsukdo_example_top in your system and connect clk and active-low reset_n.
+The wrapper includes eulsukdo_scheduler. Supply the instruction interface,
+execution units (EX), physical register data file (RF), address generation
+and data memory. RTL/ex_rtl/ is available for your implementation.
+The default ADD/SUB/LW example covers only a subset of RV32I.
+
+## Fetch and decode
+
+This configuration has ${config.decodeWidth} decode lanes. For each lane, accept
+o_im_req_pc when o_im_req_pc_valid and i_im_req_pc_get are both high.
+Echo the full {Flow ID, PC} tag on i_im_recv_pc. PC occupies the low bits.
+Hold i_im_recv_inst_valid, i_im_recv_pc and i_im_recv_inst until the
+corresponding o_im_recv_inst_get is asserted.
+${external
+    ? `External decoder: also drive all ten i_nel_decode_* fields for each lane
+and hold them with the response: exception, expath, microop, rd, newreg,
+rs, imm, jump, jump_reg and branch. Supply your decoder separately.`
+    : `Generated decoder: the wrapper feeds i_im_recv_inst to one decoder per
+lane. Compile RTL/*_decoder.sv with the wrapper. Decode signals are internal.`}
+
+## Connect the EX paths
+
+Path numbers follow scheduler.coresList in youngdo_config.json, starting at
+zero. Match each instruction's exPathId to a core id, then use its path
+index for expath. STRUCT_RS_OUT_ENTRY assigns ${lanes} issue lanes in total.
+Each lane has one corresponding WBC result input.
+
+| Path | Lane count | Issue and WBC indices |
+| --- | ---: | --- |
+${routing.join('\n')}
+
+Accept lane k on a rising clock edge with o_rs_entry_valid[k] and
+i_rs_entry_get[k] both high. Deassert get when EX cannot accept the issue.
+Use the wrapper's localparams for widths. Packed fields run from MSB to LSB.
+
+    W = _BITWIDTH_EX_INST_WIDTH
+    o_rs_entry_data[k*W +: W]
+      = {source_phyregs, dest_phyreg, immediate, microop, expath, Flow ID, PC}
+    R = _BITWIDTH_EX_RESULT_WIDTH
+    i_wbc_result_data[k*R +: R] = {dest_phyreg, Flow ID, PC}
+
+Read operands by physical register number from your RF. Make the result
+available to dependent instructions when reporting completion. Write the
+value to the RF and return the destination number and original tag to WBC.
+Pulse i_wbc_result_valid[k] exactly once per completed instruction. There is
+no ready/retry signal. Instructions without a destination, including stores,
+still report completion with dest_phyreg = 0 and the original tag.
+
+For a conditional branch or register jump, also pulse i_wbc_result_branch_valid
+with i_wbc_result_branch_data = {resolved_next_PC, original Flow ID, original PC}.
+Use the sequential next PC for a branch that is not taken. Arbitrate simultaneous
+resolutions in EX because the wrapper provides one branch-result lane.
+
+## Memory ordering
+
+${config.enableMemoryOrder && memoryPath >= 0
+    ? `LSQ enabled on P${memoryPath} (STRUCT_LSQ_EX_PATH = ${memoryPath}, depth ${config.lsqEntries ?? 32}).
+The LSQ matches admission order and ready instructions by full tag. It
+serializes all commands on this path across its lanes. Only one command
+may be in flight. Send matching WBC completion once the next memory command
+can safely start. Other paths bypass the LSQ.`
+    : config.enableMemoryOrder
+      ? 'Select a memory EX path before exporting the project.'
+      : 'LSQ disabled. Your external memory system must enforce ordering.'}
+Connect the address generator and memory bus to your EX logic. Supply any
+required address checks and store-to-load forwarding externally.
+
+## Verify the integration
+
+Run this command from the extracted project directory to lint the wrapper.
+
+~~~sh
+verilator --lint-only -Wno-WIDTH --unroll-count 256 --top-module eulsukdo_example_top RTL/*_top.sv ${external ? '' : 'RTL/*_decoder.sv '}RTL/eulsukdo_rtl/*.sv
+~~~
+
+Then simulate your system with dependent operations, EX backpressure,
+simultaneous completions, taken and untaken branches, loads, stores and
+reset during outstanding work. Check that stale responses never complete
+new instructions. Keep youngdo_config.json and RTL/eulsukdo_rtl/SOURCE_VERSION.json
+with your verification results.
+`;
+}
+
 export function projectTopFileName(projectName: string, platform: SchedulerConfig['platform'] = 'eulsukdo'): string {
   return `${safeProjectName(projectName)}_${platform === 'oryukdo' ? 'oryukdo' : 'eulsukdo'}_top.sv`;
 }
@@ -201,7 +301,7 @@ export function buildSourceFiles(topSource: string, decoderSource: string | null
   const customLsq = selected === 'oryukdo' && settings.scheduler?.lsqMode === 'custom';
   return {
     [`${projectDir}/youngdo_config.json`]: settingsJson,
-    ...(selected === 'oryukdo' ? { [`${projectDir}/INTEGRATION.md`]: oryukdoIntegrationGuide } : {}),
+    [`${projectDir}/INTEGRATION.md`]: integrationGuide({ ...settings.scheduler, platform: selected }),
     [`${projectDir}/RTL/${projectTopFileName(projectName, platform)}`]: topSource,
     ...(decoderSource === null ? {} : { [`${projectDir}/RTL/${isaName}_decoder.sv`]: decoderSource }),
     [`${projectDir}/RTL/${selected}_rtl/SOURCE_VERSION.json`]: JSON.stringify(sourceVersions[selected], null, 2) + '\n',

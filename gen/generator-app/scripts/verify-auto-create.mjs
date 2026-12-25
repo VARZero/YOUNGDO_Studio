@@ -84,11 +84,16 @@ try {
   await page.goto(`${auto}#${new URLSearchParams({ config: JSON.stringify(config) })}`);
   await terminal('ready');
   const manifest = JSON.parse(await page.locator('#generated-manifest').textContent());
-  assert.equal(manifest.files.length, 13);
+  assert.equal(manifest.files.length, 14);
+  const guide = manifest.files.find(file => file.path.endsWith('/INTEGRATION.md'));
+  assert.ok(guide);
   const zip = await download('#download-zip');
   assert.equal(zip.name, manifest.archiveName);
   const entries = unzipStored(zip.data);
-  assert.equal(Object.keys(entries).length, 14);
+  assert.equal(Object.keys(entries).length, 15);
+  assert.match(entries[guide.path], /^# EULSUKDO Gen2 integration/);
+  assert.match(entries[guide.path], /Generated decoder/);
+  assert.match(entries[guide.path], /LSQ disabled/);
   assert.deepEqual(JSON.parse(Object.entries(entries).find(([key]) => key.endsWith('/youngdo_config.json'))[1]), config);
   for (const file of manifest.files) {
     assert.equal(Buffer.byteLength(entries[file.path], 'utf8'), file.bytes);
@@ -99,7 +104,7 @@ try {
   }
   const textDownload = await download('#download-file');
   assert.equal(textDownload.data.toString('utf8'), entries[manifest.files.at(-1).path]);
-  console.log('PASS: query JSON, Unicode/URL encoding, all 13 per-file pages, manifest and ZIP match');
+  console.log('PASS: query JSON, Unicode/URL encoding, all 14 per-file pages, manifest and ZIP match');
 
   // Import the same settings through Studio and compare all RTL, including generated decoder/top.
   await page.goto(base);
@@ -111,7 +116,11 @@ try {
   for (const [name, contents] of Object.entries(entries)) {
     if (!name.endsWith('/youngdo_config.json')) assert.equal(studioEntries[name], contents, name);
   }
-  console.log('PASS: automatic output matches Studio ZIP RTL byte-for-byte');
+  await page.locator('.studio-nav button').last().click();
+  assert.equal(await page.locator('.studio-integration-guide > pre').textContent(), entries[guide.path]);
+  assert.match(await page.locator('.studio-integration-guide > p').last().textContent(), /INTEGRATION.md를 읽고 을숙도를/);
+  await page.locator('.studio-nav button').first().click();
+  console.log('PASS: Studio preview, ZIP and auto-create share the same Gen2 integration guide and RTL');
 
   // Enable LSQ through the actual Studio controls and round-trip the saved JSON
   // through auto-create. Check parameters and the exact upstream LSQ payload.
@@ -127,6 +136,7 @@ try {
   const lsqSettings = JSON.parse(Object.entries(lsqEntries).find(([key]) => key.endsWith('/youngdo_config.json'))[1]);
   assert.equal(lsqSettings.scheduler.enableMemoryOrder, true);
   assert.equal(lsqSettings.scheduler.lsqEntries, 7);
+  assert.match(lsqEntries[guide.path], /LSQ enabled on P2 .*depth 7/);
   assert.equal(lsqSettings.scheduler.memoryCoreId, '3');
   const lsqTop = Object.entries(lsqEntries).find(([key]) => key.endsWith('_top.sv'))[1];
   assert.match(lsqTop, /parameter bit ENABLE_LSQ\s*=\s*1'b1,/);
@@ -367,10 +377,13 @@ try {
   await page.locator('#config-upload').setInputFiles({ name: 'external.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(external)) });
   await page.waitForFunction(() => {
     if (document.querySelector('#auto-create-status')?.getAttribute('data-state') !== 'ready') return false;
-    return JSON.parse(document.querySelector('#generated-manifest').textContent).files.length === 12;
+    return JSON.parse(document.querySelector('#generated-manifest').textContent).files.length === 13;
   });
   const externalManifest = JSON.parse(await page.locator('#generated-manifest').textContent());
   assert.ok(!externalManifest.files.some(file => file.path.endsWith('_decoder.sv')));
+  const externalGuide = unzipStored((await download('#download-zip')).data)[guide.path];
+  assert.match(externalGuide, /External decoder/);
+  assert.doesNotMatch(externalGuide, /_decoder\.sv/);
   await page.locator('#config-input').fill('{broken');
   await page.locator('#generate').click();
   await terminal('error');

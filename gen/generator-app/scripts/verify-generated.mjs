@@ -110,6 +110,12 @@ try {
     fs.writeFileSync(path.join(reportDir, `${profile}.zip`), archive);
     const zipText = new TextDecoder().decode(archive);
     assert.ok(zipText.includes(sourceVersions.eulsukdo.commit));
+    assert.ok(zipText.includes('sample/INTEGRATION.md'));
+    assert.ok(zipText.includes('# EULSUKDO Gen2 integration'));
+    if (profile === 'lsq_reordered_multilane') {
+      assert.ok(zipText.includes('| P1 | 2 | 3–4 |'));
+      assert.ok(zipText.includes('LSQ enabled on P1 (STRUCT_LSQ_EX_PATH = 1, depth 17)'));
+    }
     assert.ok(zipText.includes('RTL/eulsukdo_rtl/eulsukdo_scheduler.sv'));
     assert.ok(zipText.includes('RTL/eulsukdo_rtl/load_store_queue.sv'));
     assert.ok(!zipText.includes('memory_order_queue.sv') && !zipText.includes('oryukdo_rtl'));
