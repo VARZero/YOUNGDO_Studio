@@ -6,7 +6,14 @@ export function IntegrationGuide({ language, config }: { language: Language; con
   const text = (ko: string, en: string) => language === 'ko' ? ko : en;
   if (config.platform === 'oryukdo') return <section className="studio-integration-guide" aria-labelledby="integration-guide-title">
     <h2 id="integration-guide-title">{text('오륙도 Gen3 연결 안내', 'ORYUKDO Gen3 integration guide')}</h2>
-    <p>{text('현재 Gen3는 Flow ID + PC 완료, 복구 가능한 두 FIFO LSQ, 윈도 커밋을 사용합니다. 아래 계약과 동일한 INTEGRATION.md가 ZIP에 들어갑니다. EX·메모리·CSR 구현을 외부에서 연결하세요.', 'Gen3 uses Flow ID + PC completion, a recoverable two-FIFO LSQ and window commit. The ZIP includes this same INTEGRATION.md contract. Supply external EX, memory and CSR implementations.')}</p>
+    <p>{language === 'ko'
+      ? <>아래 연결 안내는 ZIP에 <code>INTEGRATION.md</code> 파일로 들어 있습니다. 압축을 푼 뒤 AI 코딩 에이전트에게 이렇게 요청해 보세요.</>
+      : <>The ZIP includes the guide below as <code>INTEGRATION.md</code>. After unzipping it, try this prompt with your AI coding agent.</>}
+    </p>
+    <p>{text(
+      '“INTEGRATION.md를 읽고 오륙도를 내 프로젝트에 연결해 줘. 추가로 만들어야 할 모듈도 알려 줘.”',
+      '“Read INTEGRATION.md and connect ORYUKDO to my project. Tell me which modules I still need to build.”',
+    )}</p>
     <pre className="studio-guide-code" style={{ whiteSpace: 'pre-wrap' }}>{oryukdoIntegrationGuide}</pre>
   </section>;
   return <section className="studio-integration-guide" aria-labelledby="integration-guide-title">
