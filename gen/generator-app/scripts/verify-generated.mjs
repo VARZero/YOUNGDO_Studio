@@ -221,10 +221,29 @@ try {
       const result=spawnSync(wsl?'wsl.exe':exe,wsl?['--exec',exe,...runs[i]]:runs[i],{encoding:'utf8',timeout:120000});
       fs.writeFileSync(path.join(reportDir,`${label}_${i}.log`),`${result.stdout}${result.stderr}`);
       assert.equal(result.status,0,`${label}: ${result.error??''}\n${result.stdout}${result.stderr}`);
+      assert.doesNotMatch(result.stdout + result.stderr, /%(Fatal|Error):/);
       assert.match(result.stdout,/PASS/);
       console.log(`${label}: ${result.stdout.trim()}`);
     }
   }
+  // A 5-bit ISA field in a 6-bit index must not shift rs2 into rs1.
+  const wideDecoder = generateDecoderRTL({ ...example.decoder, instRegs: 64 },
+    example.formats, example.instructions, base.coresList);
+  simulate('wide_registers', 'tb_registers', {
+    'decoder.sv': wideDecoder,
+    'bench.sv': `module tb_registers;
+      wire [11:0] rs;
+      wire [5:0] rd;
+      rv32i_decoder dut(.inst_i(32'h002081b3), .rd_o(rd), .rs_o(rs),
+        .exception_o(), .newreg_alloc_o(), .jump_o(), .jump_reg_o(), .branch_o(),
+        .expath_o(), .microop_o(), .imm_o());
+      initial begin
+        #1;
+        assert(rd == 3 && rs == {6'd2, 6'd1}) else $fatal(1, "register packing");
+        $display("PASS widened register indices"); $finish;
+      end
+    endmodule`,
+  });
   // Exercise the generated ISA bridge with actual instructions, including illegal decode.
   {
     const config={...oryBase,decodeWidth:2};
@@ -252,18 +271,24 @@ try {
       ...rtlSourcesFor('oryukdo')});
   }
   // Run the upstream architectural scoreboard through the EXPORTED wrapper.
-  // Only the top name and hierarchical DUT references are adapted.
+  // Newer Verilator versions require explicit support for the variable reset delay.
+  const probe = ['--sched-zero-delay', '--version'];
+  const zeroDelay = spawnSync(wsl ? 'wsl.exe' : process.env.VERILATOR_BIN ?? 'verilator',
+    wsl ? ['--exec', 'verilator', ...probe] : probe).status === 0;
   const fixture=fs.readFileSync(path.join(appRoot,'scripts/fixtures/tb_gen3.sv'),'utf8');
   for (const customLsq of [false,true]) for (const predictor of [false,true]) {
     const config={...oryBase,decoderSource:'external',lsqMode:customLsq?'custom':'builtin',predictorMode:predictor?'external':'static'};
     const files=buildSourceFiles(generateRTL(config),null,config.isaName,'sample',JSON.stringify({scheduler:config}),'oryukdo');
     let bench=fixture.replace('oryukdo_gen3_scheduler #(','oryukdo_example_top #(').replaceAll('dut.','dut.U_SCHEDULER_CORE.');
+    // Some simulators continue the current time slot after $finish.
+    // Report timeout only when the scoreboard has not reached its target.
+    bench = bench.replace('$fatal(1,"Stress timeout', 'if (commits < goal) $fatal(1,"Stress timeout');
     if (customLsq) bench=bench.replaceAll('G_LSQ.U_LSQ.', 'G_LSQ.U_LSQ.U_REFERENCE.');
     const runs=customLsq||predictor ? [['+goal=2000']] : [
       ['+warm_reset','+goal=2000'],['+seed=91','+goal=5000'],['+seed=6101','+goal=5000'],
       ['+seed=70103','+goal=25000'],...[1,2,3,4].map(n=>[`+scenario=${n}`,'+goal=1000'])];
     simulate(`ory_functional_${Number(customLsq)}_${Number(predictor)}`,'tb_gen3',
-      {...files,'bench.sv':bench},['-Wno-PINMISSING',`-GCUSTOM=1'b${Number(predictor)}`],runs);
+      {...files,'bench.sv':bench},[...(zeroDelay ? ['--sched-zero-delay'] : []),'-Wno-PINMISSING',`-GCUSTOM=1'b${Number(predictor)}`],runs);
   }
   for(const [name,sources] of [
     ['tb_branch_recovery',['oryukdo_branch_recovery.sv']],

@@ -6,7 +6,7 @@ import {
   type DecoderParamConfig,
   type InstructionFormat,
   type InstructionConfig,
-  immediateExpression,
+  validateDecoderConfig,
   generateDecoderRTL,
 } from './utils/decoderGenerator';
 import { downloadSourceBundle } from './utils/sourceBundle';
@@ -194,13 +194,12 @@ function App() {
 
   const rtlConfig = { ...config, ...decoderConfig };
   const configError = validateSchedulerConfig(rtlConfig);
-  const invalidImmediate = config.decoderSource === 'external' ? undefined : formatsList.find((fmt) => fmt.immediateParts?.length &&
-    !immediateExpression(fmt, decoderConfig.instImm, decoderConfig.instBitWidth));
-  const downloadError = configError || (invalidImmediate
-    ? `${invalidImmediate.name} 즉시값 비트 범위가 겹치거나 유효하지 않습니다.` : null) ||
+  const decoderError = config.decoderSource === 'external' ? null :
+    validateDecoderConfig(decoderConfig, formatsList, instructions, config.coresList);
+  const downloadError = configError || decoderError ||
     (!projectName.trim() ? 'ZIP을 생성하려면 프로젝트 이름을 입력하세요.' : null);
   const generatedCode = configError ? '' : generateRTL(rtlConfig);
-  const generatedDecoderCode = config.decoderSource === 'external' || configError || invalidImmediate ? null :
+  const generatedDecoderCode = config.decoderSource === 'external' || configError || decoderError ? null :
     generateDecoderRTL(decoderConfig, formatsList, instructions, config.coresList);
   const handleDownloadProject = () => {
     if (downloadError) return;

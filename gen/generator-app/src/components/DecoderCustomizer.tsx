@@ -112,7 +112,21 @@ export const DecoderCustomizer: React.FC<DecoderCustomizerProps> = ({
     );
   };
 
+  // Conditions in saved projects are keyed by field name, not by field ID.
+  const updateConditionKey = (fmtId: string, fieldId: string, nextName?: string) => {
+    const field = formats.find(f => f.id === fmtId)?.fields.find(fd => fd.id === fieldId);
+    if (field?.role !== 'Condition') return;
+    onChangeInstructions(instructions.map(inst => {
+      if (inst.formatId !== fmtId || !Object.hasOwn(inst.conditions, field.name)) return inst;
+      const conditions = { ...inst.conditions };
+      const value = conditions[field.name];
+      delete conditions[field.name];
+      return { ...inst, conditions: nextName === undefined ? conditions : { ...conditions, [nextName]: value } };
+    }));
+  };
+
   const handleRemoveField = (fmtId: string, fieldId: string) => {
+    updateConditionKey(fmtId, fieldId);
     onChangeFormats(
       formats.map((f) => {
         if (f.id === fmtId) {
@@ -129,6 +143,12 @@ export const DecoderCustomizer: React.FC<DecoderCustomizerProps> = ({
     key: keyof FormatField,
     val: string | number
   ) => {
+    if (key === 'name') {
+      const fields = formats.find(f => f.id === fmtId)?.fields;
+      if (fields?.some(fd => fd.id !== fieldId && fd.name === val)) return;
+      updateConditionKey(fmtId, fieldId, String(val));
+    }
+    if (key === 'role' && val !== 'Condition') updateConditionKey(fmtId, fieldId);
     onChangeFormats(
       formats.map((f) => {
         if (f.id === fmtId) {
@@ -151,7 +171,7 @@ export const DecoderCustomizer: React.FC<DecoderCustomizerProps> = ({
     const defaultConds: Record<string, string> = {};
     defaultFmt.fields.forEach((fd) => {
       if (fd.role === 'Condition') {
-        defaultConds[fd.name] = "7'b0000000";
+        defaultConds[fd.name] = `${fd.msb - fd.lsb + 1}'d0`;
       }
     });
 
@@ -280,6 +300,12 @@ export const DecoderCustomizer: React.FC<DecoderCustomizerProps> = ({
               onChange={(e) => updateParam('instOperands', parseInt(e.target.value) || 2)}
             />
           </div>
+
+          <label className="form-group">
+            <span className="form-label">{t('Micro-op width')}</span>
+            <input type="number" min="1" value={decConfig.microopBitWidth}
+              onChange={e => updateParam('microopBitWidth', Number(e.target.value))} />
+          </label>
 
           {/* Immediate width */}
           <div className="form-group">
@@ -469,7 +495,7 @@ export const DecoderCustomizer: React.FC<DecoderCustomizerProps> = ({
             </thead>
             <tbody>
               {instructions.map((inst) => {
-                const currentFmt = formats.find((f) => f.id === inst.formatId) || formats[0];
+                const currentFmt = formats.find((f) => f.id === inst.formatId);
                 const condFields = currentFmt?.fields.filter((fd) => fd.role === 'Condition') || [];
 
                 return (
@@ -496,7 +522,7 @@ export const DecoderCustomizer: React.FC<DecoderCustomizerProps> = ({
                           const freshConds: Record<string, string> = {};
                           newFmt?.fields.forEach((fd) => {
                             if (fd.role === 'Condition') {
-                              freshConds[fd.name] = "7'b0000000";
+                              freshConds[fd.name] = `${fd.msb - fd.lsb + 1}'d0`;
                             }
                           });
                           onChangeInstructions(
@@ -508,6 +534,7 @@ export const DecoderCustomizer: React.FC<DecoderCustomizerProps> = ({
                           );
                         }}
                       >
+                        {!currentFmt && <option disabled value={inst.formatId}>{t('Select a format')}</option>}
                         {formats.map((f) => (
                           <option key={f.id} value={f.id}>
                             {f.name}
@@ -542,6 +569,8 @@ export const DecoderCustomizer: React.FC<DecoderCustomizerProps> = ({
                         value={inst.exPathId}
                         onChange={(e) => handleUpdateInstruction(inst.id, 'exPathId', e.target.value)}
                       >
+                        {!coresList.some(core => core.id === inst.exPathId) &&
+                          <option disabled value={inst.exPathId}>{t('Select a path')}</option>}
                         {coresList.map((core) => (
                           <option key={core.id} value={core.id}>
                             {core.name}
@@ -555,7 +584,7 @@ export const DecoderCustomizer: React.FC<DecoderCustomizerProps> = ({
                       <input
                         type="number"
                         min="0"
-                        max="31"
+                        max={Math.min(Number.MAX_SAFE_INTEGER, 2 ** decConfig.microopBitWidth - 1)}
                         className="decoder-inst-uop"
                         value={inst.microop}
                         onChange={(e) => handleUpdateInstruction(inst.id, 'microop', parseInt(e.target.value) || 0)}

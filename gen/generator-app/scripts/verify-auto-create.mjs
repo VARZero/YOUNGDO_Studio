@@ -224,6 +224,61 @@ try {
   assert.match(Object.entries(oryExternalEntries).find(([key])=>key.endsWith('_top.sv'))[1],/input\s+wire .*i_nel_decode_rd/);
   console.log('PASS: ORYUKDO builtin/custom LSQ selection and template, Gen3 structure, both predictors, external decode, source manifest, individual file, ZIP round-trip and mobile layout');
 
+  // Page width alone cannot detect hidden inputs or clipped export actions.
+  await page.goto(base);
+  await page.getByRole('button', { name: 'English', exact: true }).click();
+  for (const [index, platform] of ['eulsukdo', 'oryukdo'].entries()) {
+    await page.locator('.studio-profile-list button').nth(index).click();
+    for (const width of [320, 390, 768, 900, 901, 1101, 1280]) {
+      await page.setViewportSize({ width, height: 680 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), String(width));
+      const fields = page.locator('.studio-core-settings input[type=number]');
+      assert.equal(await fields.count(), 6);
+      assert.ok(await fields.evaluateAll(inputs => inputs.every(input => {
+        const rect = input.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth && !input.disabled;
+      })), platform + ' at ' + width);
+    }
+    await page.setViewportSize({ width: 320, height: 680 });
+    const settings = [
+      ['Decode width', 'STRUCT_DECODE_NEW_INST', 4],
+      ['RS FIFO entries per path', 'STRUCT_RS_FIFO_WIDTH', 16],
+      ['IST issue width', 'STRUCT_IST_ISSUE_WIDTH', 3],
+      ['IST SRAM banks', 'STRUCT_IST_BANKS', 4],
+      ['IST entries', 'STRUCT_INST_STATE_ENTRIES', 64],
+      ['Physical registers', 'STRUCT_PHYREGS', 80],
+    ];
+    await page.getByLabel('IST SRAM banks', { exact: true }).fill('3');
+    assert.ok(await page.locator('.studio-header .studio-button-primary').isDisabled());
+    for (const [label, , value] of settings) {
+      const field = page.getByLabel(label, { exact: true });
+      await field.click();
+      await field.fill(String(value));
+    }
+    await page.locator('.studio-nav button').last().click();
+    assert.ok(await page.locator('.studio-validation-actions').evaluate(e => e.scrollWidth <= e.clientWidth));
+    const files = unzipStored((await download('.studio-validation-actions .studio-button-primary')).data);
+    const top = Object.entries(files).find(([name]) => name.endsWith('_top.sv'))[1];
+    assert.ok(top.includes(`module ${platform}_example_top`));
+    for (const [, name, value] of settings)
+      assert.match(top, new RegExp(`parameter int ${name}\\s*=\\s*${value},`));
+  }
+  await page.locator('.studio-nav button').nth(1).click();
+  await page.locator('.decoder-field-top input').first().fill('new_opcode');
+  assert.equal(await page.locator('.decoder-cond-input').first().inputValue(), "7'b0110011");
+  const renamed = unzipStored((await download('.studio-header .studio-button-primary')).data);
+  const decoder = Object.entries(renamed).find(([name]) => name.endsWith('_decoder.sv'))[1];
+  assert.match(decoder, /fmt_R_type_new_opcode == 7'b0110011/);
+  assert.doesNotMatch(decoder, /fmt_R_type_opcode/);
+  await page.locator('.studio-nav button').nth(2).click();
+  await page.locator('.studio-path-card').nth(1).locator('button').last().click();
+  assert.ok(await page.locator('.studio-header .studio-button-primary').isDisabled());
+  await page.locator('.studio-nav button').nth(1).click();
+  for (const select of (await page.locator('.decoder-inst-ex').all()).slice(0, 2))
+    await select.selectOption('1');
+  assert.ok(await page.locator('.studio-header .studio-button-primary').isEnabled());
+  console.log('PASS: responsive settings, exported parameters, field rename and EX remapping');
+
   for (const [label, value] of [
     ['malformed JSON', '{oops'], ['wrong schema', '{}'],
     ['invalid parameter', JSON.stringify({ ...config, scheduler: { ...config.scheduler, istBanks: 3 } })],
@@ -232,6 +287,10 @@ try {
     ['ORYUKDO window smaller than commit', JSON.stringify({ ...orySettings, scheduler: { ...orySettings.scheduler, flowPcMaxRange: 2 } })],
     ['ORYUKDO invalid LSQ mode', JSON.stringify({ ...orySettings, scheduler: { ...orySettings.scheduler, lsqMode: 'off' } })],
     ['ORYUKDO invalid LSQ depth', JSON.stringify({ ...orySettings, scheduler: { ...orySettings.scheduler, lsqEntries: 1 } })],
+    ['missing EX mapping', JSON.stringify({ ...config, instructions: [{ ...config.instructions[0], exPathId: 'missing' }] })],
+    ['stale condition', JSON.stringify({ ...config, instructions: [{ ...config.instructions[0], conditions: { stale: '1' } }] })],
+    ['invalid field range', JSON.stringify({ ...config, decoder: { ...config.decoder, instBitWidth: 16 } })],
+    ['micro-op overflow', JSON.stringify({ ...config, instructions: [{ ...config.instructions[0], microop: 32 }] })],
     ['null conditions', JSON.stringify({ ...config, instructions: [{ ...config.instructions[0], conditions: null }] })],
   ]) {
     await page.goto(`${auto}#${new URLSearchParams({ config: value })}`);

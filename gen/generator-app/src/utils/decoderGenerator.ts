@@ -76,12 +76,52 @@ export interface InstructionConfig {
   branch: boolean;
 }
 
+// Keep interactive edits and JSON generation subject to the same checks.
+export function validateDecoderConfig(
+  config: DecoderParamConfig, formats: InstructionFormat[],
+  instructions: InstructionConfig[], cores: CoreTypeConfig[],
+): string | null {
+  const wires = new Set<string>();
+  const labels = new Set<string>(['default_illegal']);
+  for (const fmt of formats) {
+    if (fmt.immediateParts?.length && !immediateExpression(fmt, config.instImm, config.instBitWidth))
+      return `${fmt.name} 즉시값 비트 범위가 겹치거나 유효하지 않습니다.`;
+    for (const field of fmt.fields) {
+      const wire = `fmt_${fmt.name}_${field.name}`;
+      if (!fmt.name || !field.name || !/^\w+$/.test(wire) || wires.has(wire))
+        return '명령어 형식과 필드 이름을 확인하세요. 중복되거나 유효하지 않은 신호 이름입니다.';
+      wires.add(wire);
+      if (!Number.isSafeInteger(field.lsb) || !Number.isSafeInteger(field.msb) ||
+          field.lsb < 0 || field.msb < field.lsb || field.msb >= config.instBitWidth)
+        return '디코더 필드의 MSB와 LSB를 명령어 비트 폭 안에서 지정하세요.';
+      if (['rd', 'rs1', 'rs2'].includes(field.role) && field.msb - field.lsb + 1 > Math.ceil(Math.log2(config.instRegs)))
+        return '레지스터 필드가 논리 레지스터 인덱스보다 넓습니다.';
+    }
+  }
+  for (const inst of instructions) {
+    if (!/^\w+$/.test(inst.name) || labels.has(inst.name))
+      return '명령어 이름은 영문, 숫자, 밑줄로 중복 없이 작성하세요.';
+    labels.add(inst.name);
+    const fmt = formats.find(f => f.id === inst.formatId);
+    if (!fmt || Object.keys(inst.conditions).some(name =>
+      !fmt.fields.some(field => field.name === name && field.role === 'Condition')))
+      return '디코더에서 명령어 형식과 판별 조건을 다시 선택하세요.';
+    if (cores.filter(core => core.id === inst.exPathId).length !== 1)
+      return '디코더에서 각 명령어에 유효한 EX 경로를 선택하세요.';
+    if (!Number.isSafeInteger(inst.microop) || inst.microop < 0 || inst.microop >= 2 ** config.microopBitWidth)
+      return '마이크로 연산 번호가 설정한 비트 폭을 벗어났습니다.';
+  }
+  return null;
+}
+
 export function generateDecoderRTL(
   decConfig: DecoderParamConfig,
   formats: InstructionFormat[],
   instructions: InstructionConfig[],
   coresList: CoreTypeConfig[]
 ): string {
+  const error = validateDecoderConfig(decConfig, formats, instructions, coresList);
+  if (error) throw new Error(error);
   const {
     instBitWidth,
     instRegs,
@@ -91,7 +131,6 @@ export function generateDecoderRTL(
     isaName,
   } = decConfig;
 
-  const logRegWidth = Math.max(1, Math.ceil(Math.log2(instRegs)));
   const exPaths = coresList.length;
   const expathWidth = Math.max(1, Math.ceil(Math.log2(exPaths)));
 
@@ -111,8 +150,7 @@ export function generateDecoderRTL(
   // Generate Instruction Decodes conditions
   let decodesLogic = '';
   instructions.forEach((inst, index) => {
-    const fmt = formats.find((f) => f.id === inst.formatId);
-    if (!fmt) return;
+    const fmt = formats.find((f) => f.id === inst.formatId)!;
 
     // Build the matching conditions
     const condList: string[] = [];
@@ -123,9 +161,8 @@ export function generateDecoderRTL(
     });
 
     const conditionStr = condList.length > 0 ? condList.join(' && ') : "1'b1";
-    const coreIndex = coresList.findIndex((c) => c.id === inst.exPathId);
-    const targetPathIdx = coreIndex >= 0 ? coreIndex : 0;
-    const targetCoreName = coreIndex >= 0 ? coresList[coreIndex].name : 'UNKNOWN';
+    const targetPathIdx = coresList.findIndex(c => c.id === inst.exPathId);
+    const targetCoreName = coresList[targetPathIdx].name;
 
     // Register allocations
     const rdField = fmt.fields.find((f) => f.role === 'rd');
@@ -133,18 +170,13 @@ export function generateDecoderRTL(
     const rs2Field = fmt.fields.find((f) => f.role === 'rs2');
     const immField = fmt.fields.find((f) => f.role === 'imm');
 
-    let rdAssign = 'rd_o = 0;';
-    if (rdField) {
-      rdAssign = `rd_o = fmt_${fmt.name}_${rdField.name};`;
-    }
-
-    // Register bundle rs_o
-    let rsAssign = `rs_o = 0;`;
-    if (rs1Field || rs2Field) {
-      const rs2Val = rs2Field ? `fmt_${fmt.name}_${rs2Field.name}` : `${logRegWidth}'d0`;
-      const rs1Val = rs1Field ? `fmt_${fmt.name}_${rs1Field.name}` : `${logRegWidth}'d0`;
-      rsAssign = `rs_o = {${rs2Val}, ${rs1Val}};`;
-    }
+    // Size each operand before packing. Extending the pair would shift rs2
+    // into the rs1 lane when the ISA uses fewer bits than the register index.
+    const register = (field?: FormatField) => field
+      ? `LOGICAL_REG_IDX_WIDTH'(fmt_${fmt.name}_${field.name})`
+      : "LOGICAL_REG_IDX_WIDTH'(0)";
+    const rdAssign = `rd_o = ${register(rdField)};`;
+    const rsAssign = `rs_o = {${register(rs2Field)}, ${register(rs1Field)}};`;
 
     // Immediate calculation with proper sign extension
     let immAssign = 'imm_o = 0;';

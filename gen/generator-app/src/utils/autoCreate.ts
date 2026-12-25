@@ -1,6 +1,6 @@
 import { validateFullConfig } from './studioSettings';
 import { generateRTL, validateSchedulerConfig } from './rtlGenerator';
-import { generateDecoderRTL, immediateExpression } from './decoderGenerator';
+import { generateDecoderRTL } from './decoderGenerator';
 import { buildSourceFiles, projectArchiveName, projectTopFileName } from './sourceBundle';
 
 // Both the browser automation page and Studio use the same RTL and bundle builders.
@@ -12,9 +12,6 @@ export function generateProject(input: unknown) {
   const error = validateSchedulerConfig(config);
   if (error) throw new Error(error);
   const external = config.decoderSource === 'external';
-  const invalidImmediate = external ? undefined : input.formats.find(format => format.immediateParts?.length &&
-    !immediateExpression(format, config.instImm, config.instBitWidth));
-  if (invalidImmediate) throw new Error(`${invalidImmediate.name} 즉시값 비트 범위가 겹치거나 유효하지 않습니다.`);
   const top = generateRTL(config);
   const decoder = external ? null : generateDecoderRTL(input.decoder, input.formats, input.instructions, config.coresList);
   const files = buildSourceFiles(top, decoder, config.isaName, projectName, JSON.stringify(input, null, 2), config.platform);
