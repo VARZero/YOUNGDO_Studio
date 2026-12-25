@@ -143,7 +143,7 @@ try {
   assert.deepEqual(unzipStored((await download('#download-zip')).data), lsqEntries);
   await page.goto(base);
   await page.locator('input[type="file"]').setInputFiles({ name: 'lsq.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(lsqSettings)) });
-  await page.waitForFunction(() => document.querySelector('.studio-platform-options input[type="number"]')?.value === '7');
+  await page.waitForFunction(() => document.querySelector('[data-field=l] input[type="number"]')?.value === '7');
   assert.equal(await page.getByRole('checkbox', { name: /Enable LSQ|LSQ 켜기/, exact: true }).isChecked(), true);
   await page.getByRole('checkbox', { name: /Enable LSQ|LSQ 켜기/, exact: true }).uncheck();
   const offTop = Object.entries(unzipStored((await download('.studio-header .studio-button-primary')).data)).find(([key]) => key.endsWith('_top.sv'))[1];
@@ -168,8 +168,9 @@ try {
   assert.match(oryTop,/STRUCT_DECODE_NEW_INST\s*=\s*3/);
   assert.ok(!Object.keys(oryEntries).some(key=>key.includes('/custom_lsq/')));
   await page.getByLabel('LSQ implementation', {exact:true}).selectOption('custom');
-  assert.equal(await page.getByLabel('LSQ implementation shortcut').inputValue(), 'custom');
-  await page.getByLabel('LSQ implementation shortcut').selectOption('builtin');
+  await page.locator('[data-part=lsq].interface').waitFor();
+  assert.ok((await page.locator('#iolegend').textContent()).includes('LSQ*'));
+  await page.getByLabel('LSQ implementation', {exact:true}).selectOption('builtin');
   assert.equal(await page.getByLabel('LSQ implementation', {exact:true}).inputValue(), 'builtin');
   await page.getByLabel('LSQ implementation', {exact:true}).selectOption('custom');
   assert.ok(oryTop.includes('i_exception_cause') && oryTop.includes('i_sidefx_tag'));
@@ -232,8 +233,12 @@ try {
     for (const width of [320, 390, 768, 900, 901, 1101, 1280]) {
       await page.setViewportSize({ width, height: 680 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), String(width));
-      const fields = page.locator('.studio-core-settings input[type=number]');
-      assert.equal(await fields.count(), 6);
+      const fields = page.locator('#params input[type=number]');
+      assert.equal(await fields.count(), 16);
+      assert.ok(await page.locator('#execution input').evaluateAll(inputs => inputs.length >= 4 && inputs.every(input => {
+        const rect = input.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth && !input.disabled;
+      })));
       assert.ok(await fields.evaluateAll(inputs => inputs.every(input => {
         const rect = input.getBoundingClientRect();
         return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth && !input.disabled;
@@ -271,13 +276,62 @@ try {
   assert.match(decoder, /fmt_R_type_new_opcode == 7'b0110011/);
   assert.doesNotMatch(decoder, /fmt_R_type_opcode/);
   await page.locator('.studio-nav button').nth(2).click();
-  await page.locator('.studio-path-card').nth(1).locator('button').last().click();
-  assert.ok(await page.locator('.studio-header .studio-button-primary').isDisabled());
+  await page.locator('.exrow').nth(1).locator('.exacts button').last().click();
+  assert.match(await page.locator('#exreport').textContent(), /ADD, SUB/);
+  assert.equal(await page.locator('.exrow').count(), 3);
   await page.locator('.studio-nav button').nth(1).click();
   for (const select of (await page.locator('.decoder-inst-ex').all()).slice(0, 2))
     await select.selectOption('1');
   assert.ok(await page.locator('.studio-header .studio-button-primary').isEnabled());
+  await page.locator('.studio-nav button').nth(2).click();
+  await page.locator('.exrow').nth(1).locator('.exacts button').last().click();
+  assert.equal(await page.locator('.exrow').count(), 2);
+  assert.ok(await page.locator('.studio-header .studio-button-primary').isEnabled());
   console.log('PASS: responsive settings, exported parameters, field rename and EX remapping');
+
+  // The diagram must use the same configuration as both generated files.
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await page.goto(base);
+  await page.locator('[data-wire=wb-prm]').waitFor({state:'attached'});
+  assert.equal(await page.locator('[data-wire=wb-nel]').count(), 1);
+  await page.getByLabel('STRUCT_FLOW_WINDOWS', {exact:true}).fill('9');
+  assert.match(await page.locator('[data-part=fcl]').textContent(), /Tag 36 b/);
+  assert.equal(await page.locator('[data-wire=wb-fcl].strong').count(), 1);
+  assert.equal(await page.locator('[data-wire=wb-prm].muted').count(), 1);
+  await page.locator('[data-part=prm]').click();
+  assert.equal(await page.locator('[data-field=buf].related').count(), 1);
+  await page.locator('#showall').click();
+  assert.equal(await page.locator('#dieboard .muted').count(), 0);
+
+  await page.locator('.studio-profile-list button').last().click();
+  await page.locator('[data-part=guard]').waitFor();
+  assert.equal(await page.locator('[data-wire=result-prm]').count(), 1);
+  assert.equal(await page.locator('[data-wire=wb-prm]').count(), 0);
+  await page.getByLabel('Branch predictor mode').selectOption('external');
+  assert.equal(await page.locator('[data-wire=predict-ctrl].strong').count(), 1);
+  const rows = page.locator('.exrow');
+  await rows.nth(1).locator('input[type=number]').fill('7');
+  assert.equal(await page.locator('#exlanes i').count(), 9);
+  assert.equal(await page.locator('[data-field=banks].related').count(), 1);
+  assert.match(await page.locator('[data-part=ist]').textContent(), /16 banks/);
+  assert.match(await page.locator('[data-part=prm]').textContent(), /×29/);
+  await rows.nth(2).locator('.exacts button').first().click();
+  assert.equal(await rows.nth(1).locator('.memory').getAttribute('aria-pressed'), 'true');
+  await page.locator('.addpath').click();
+  await rows.last().locator('.name').fill('Vector');
+  await page.locator('.addpath').click();
+  assert.equal(await rows.count(), 5);
+  assert.match(await page.locator('[data-part=decoder]').textContent(), /Path 3 b/);
+  assert.match(await page.locator('#extotals').textContent(), /11×94 b/);
+  const edited = unzipStored((await download('.studio-header .studio-button-primary')).data);
+  const editedTop = Object.entries(edited).find(([key])=>key.endsWith('_top.sv'))[1];
+  const editedDecoder = Object.entries(edited).find(([key])=>key.endsWith('_decoder.sv'))[1];
+  assert.match(editedTop, /STRUCT_RS_OUT_ENTRY[^\n]*\{1, 1, 7, 1, 1\}/);
+  assert.match(editedTop, /STRUCT_LSQ_EX_PATH\s*=\s*1,/);
+  assert.match(editedTop, /STRUCT_FLOW_WINDOWS\s*=\s*9,/);
+  assert.match(editedDecoder, /Vector/);
+  assert.deepEqual([...editedDecoder.matchAll(/expath_o\s*=\s*3'd(\d+);/g)].map(m => Number(m[1])), [2, 2, 1]);
+  console.log('PASS: architecture connectivity, highlighted changes, auto banks, EX reorder, lane and packet widths');
 
   for (const [label, value] of [
     ['malformed JSON', '{oops'], ['wrong schema', '{}'],

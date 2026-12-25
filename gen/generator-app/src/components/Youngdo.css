@@ -130,15 +130,6 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
-.studio-structure-parameters { border: 1px solid var(--s-line); padding: 16px; margin: 18px 0; }
-.studio-structure-parameters summary { cursor: pointer; font-weight: 600; }
-.studio-structure-parameters > p { color: var(--s-muted); font-size: 12px; line-height: 1.6; }
-.studio-parameter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin: 16px 0; }
-.studio-parameter-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.studio-parameter-field > span { font-weight: 600; font-size: 13px; }
-.studio-parameter-field code { font-size: 11px; overflow-wrap: anywhere; color: var(--s-muted); }
-.studio-parameter-field input { width: 100%; box-sizing: border-box; border: 1px solid var(--s-line); background: var(--s-inner); color: var(--s-text); padding: 8px; }
-.studio-parameter-field small { color: var(--s-muted); line-height: 1.6; }
 
 /* Compact decoder controls; field editing scrolls with the page, not a nested box. */
 .studio-decoder-page .decoder-body { align-items: start; grid-template-rows: auto; }
@@ -179,3 +170,18 @@
 .studio-decoder-page .decoder-instructions select { min-height: 28px; padding: 3px 5px !important; }
 .studio-sidebar .studio-small-number { width: 58px; min-width: 0; flex: none; padding: 4px 5px; }
 .studio-sidebar .studio-setting { gap: 8px; padding: 7px 0; }
+
+.studio-workspace > .studio-export-summary { margin-top:12px; padding:12px; background:var(--s-panel); }
+@media(min-width:901px){
+ .studio-sidebar{position:sticky;top:0;max-height:100vh;overflow-y:auto}
+}
+@media(max-width:900px){
+ .studio-sidebar{padding:10px 12px;margin:0}
+ .studio-sidebar > :is(.studio-eyebrow,.studio-separator){display:none}
+ .studio-sidebar .studio-profile-list{grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
+ .studio-sidebar .studio-profile-list button{border-bottom:0}
+ .studio-sidebar .studio-profile-check{margin-top:6px;padding:6px 0 0}
+ .studio-sidebar .studio-nav{margin-top:6px}
+ .studio-sidebar .studio-nav button{padding:8px 6px}
+}
+.studio-app{flex:none}

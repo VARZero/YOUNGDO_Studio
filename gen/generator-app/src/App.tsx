@@ -19,6 +19,7 @@ function App() {
     document.documentElement.lang = language;
     localStorage.setItem('youngdo-language', language);
   }, [language]);
+  const [importVersion, setImportVersion] = useState(0);
   const [projectName, setProjectName] = useState('my_project');
 
   const [config, setConfig] = useState<SchedulerConfig>({
@@ -167,13 +168,14 @@ function App() {
             alert(localizedError(language, error));
             return;
           }
+          setImportVersion(version => version + 1);
           setProjectName(parsed.projectName ?? 'my_project');
           setConfig({
             ...parsed.scheduler,
             platform: parsed.scheduler.platform ?? 'eulsukdo',
             predictorMode: parsed.scheduler.predictorMode ?? 'static',
             decoderSource: parsed.scheduler.decoderSource ?? 'generated',
-            enableMemoryOrder: parsed.scheduler.enableMemoryOrder ?? false,
+            enableMemoryOrder: parsed.scheduler.enableMemoryOrder ?? (parsed.scheduler.platform === 'oryukdo'),
             lsqEntries: parsed.scheduler.lsqEntries ?? 32,
             memoryCoreId: parsed.scheduler.memoryCoreId ??
               parsed.scheduler.coresList.find(core => core.name.toLowerCase() === 'memory')?.id,
@@ -206,7 +208,7 @@ function App() {
     downloadSourceBundle(generatedCode, generatedDecoderCode, decoderConfig.isaName, projectName, settingsJson, config.platform);
   };
 
-  return <Studio
+  return <Studio key={importVersion}
     language={language} onLanguageChange={setLanguage}
     config={config} onConfigChange={setConfig}
     decoderConfig={decoderConfig} onDecoderChange={setDecoderConfig}

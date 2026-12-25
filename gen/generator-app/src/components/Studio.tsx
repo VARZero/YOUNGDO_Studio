@@ -2,8 +2,8 @@ import { useState, type ChangeEvent, type RefObject } from 'react';
 import { DecoderCustomizer } from './DecoderCustomizer';
 import { CodePreview } from './CodePreview';
 import { IntegrationGuide } from './IntegrationGuide';
-import { StructureParameters } from './StructureParameters';
-import { sourceVersions, type CoreTypeConfig, type SchedulerConfig } from '../utils/rtlGenerator';
+import { Architecture } from './architecture/Architecture';
+import { sourceVersions, type SchedulerConfig } from '../utils/rtlGenerator';
 import type { DecoderParamConfig, InstructionConfig, InstructionFormat } from '../utils/decoderGenerator';
 import { type Language, localizedError, tr } from '../utils/locale';
 import './Studio.css';
@@ -40,8 +40,6 @@ const NAV: { key: Section; title: string }[] = [
   { key: 'recovery', title: 'ORYUKDO integration' },
   { key: 'validate', title: 'Validate & export' },
 ];
-const COLORS = ['#ff8052', '#48b4d5', '#6bc6a1', '#a697df', '#e8ad6e', '#df729c'];
-
 export function Studio(props: StudioProps) {
   const {
     language, onLanguageChange,
@@ -55,6 +53,7 @@ export function Studio(props: StudioProps) {
   const isOryukdo = config.platform === 'oryukdo';
   const section = !isOryukdo && selectedSection === 'recovery' ? 'architecture' : selectedSection;
   const changePlatform = (platform: 'eulsukdo' | 'oryukdo') => {
+    window.scrollTo(0, 0);
     if (platform === (config.platform ?? 'eulsukdo')) {
       setSection('architecture');
       return;
@@ -71,25 +70,12 @@ export function Studio(props: StudioProps) {
     ...(isOryukdo ? [{ title: 'Flow ID + PC recovery', ok: true }] : []),
   ];
   const patch = (update: Partial<SchedulerConfig>) => onConfigChange({ ...config, ...update });
-  const numberField = (key: 'decodeWidth' | 'phyRegs' | 'robEntries', value: number) =>
-    patch({ [key]: Number.isFinite(value) ? value : 0 });
-  const stepDecode = (delta: number) => numberField('decodeWidth', Math.max(1, Math.min(8, config.decodeWidth + delta)));
-  const updateCore = (id: string, update: Partial<CoreTypeConfig>) =>
-    patch({ coresList: config.coresList.map(core => core.id === id ? { ...core, ...update } : core) });
-  const moveCore = (index: number, offset: number) => {
-    const target = index + offset;
-    if (target < 0 || target >= config.coresList.length) return;
-    const list = [...config.coresList];
-    [list[index], list[target]] = [list[target], list[index]];
-    patch({ coresList: list });
-  };
-  const addCore = () => patch({ coresList: [...config.coresList, {
-    id: `core-${Date.now()}`, name: `EX_PATH_${config.coresList.length + 1}`,
-    count: 1, stroke: COLORS[config.coresList.length % COLORS.length],
-  }] });
-  const removeCore = (id: string) => {
-    if (config.coresList.length <= 2) return;
-    patch({ coresList: config.coresList.filter(core => core.id !== id) });
+  const openSection = (key: Section) => {
+    setSection(key);
+    requestAnimationFrame(() => {
+      if (key === 'execution') document.getElementById('execution')?.scrollIntoView({ block: 'start' });
+      else window.scrollTo(0, 0);
+    });
   };
   const openValidation = () => { setShowSource(false); setSection('validate'); };
   const t = (value: string) => tr(language, value);
@@ -138,29 +124,19 @@ export function Studio(props: StudioProps) {
         <div className="studio-separator" />
         <div className="studio-eyebrow">{t('Workspace')}</div>
         <nav aria-label={t('Generator sections')} className="studio-nav">{NAV.filter(item => item.key !== 'recovery' || isOryukdo).map((item, index) =>
-          <button key={item.key} className={section === item.key ? 'active' : ''} onClick={() => setSection(item.key)}>
+          <button key={item.key} className={section === item.key ? 'active' : ''} onClick={() => openSection(item.key)}>
             <span>{String(index + 1).padStart(2, '0')}</span>{t(item.title)}
           </button>)}</nav>
         <div className="studio-separator" />
-        <div className="studio-eyebrow studio-shape-title">{t('Core shape')}</div>
-        <div className="studio-core-settings">
-          <div className="studio-setting"><span>{t('Decode width')}</span><div className="studio-stepper"><button aria-label={t('Decrease decode width')} onClick={() => stepDecode(-1)}>−</button><input aria-label={t('Decode width')} type="number" min="1" max="8" value={config.decodeWidth} onChange={e => numberField('decodeWidth', Number(e.target.value))} /><button aria-label={t('Increase decode width')} onClick={() => stepDecode(1)}>+</button></div></div>
-          <div className="studio-setting"><span>{t('EX issue ports')}</span><strong>{coreCount}</strong></div>
-          <div className="studio-setting"><span>{t('RS FIFO entries per path')}</span><input className="studio-small-number" aria-label={t('RS FIFO entries per path')} type="number" min="1" value={config.rsFifoEntries ?? 128} onChange={e => patch({ rsFifoEntries: Number(e.target.value) })} /></div>
-          <div className="studio-setting"><span>{t('IST issue width')}</span><input className="studio-small-number" aria-label={t('IST issue width')} title={t('Blank means automatic')} placeholder={String(coreCount)} type="number" min="1" value={config.istIssueWidth ?? ''} onChange={e => patch({ istIssueWidth: e.target.value === '' ? undefined : Number(e.target.value) })} /></div>
-          <div className="studio-setting"><span>{t('IST SRAM banks')}</span><input className="studio-small-number" aria-label={t('IST SRAM banks')} title={t('Blank means automatic')} placeholder={String(2 ** Math.ceil(Math.log2(Math.max(config.decodeWidth, config.istIssueWidth ?? coreCount))))} type="number" min="1" value={config.istBanks ?? ''} onChange={e => patch({ istBanks: e.target.value === '' ? undefined : Number(e.target.value) })} /></div>
-          <small className="studio-muted">{t('IST blanks follow EX width and decode width automatically.')}</small>
-          <div className="studio-setting"><span>{t('IST entries')}</span><input className="studio-small-number" aria-label={t('IST entries')} type="number" min="2" value={config.robEntries} onChange={e => numberField('robEntries', Number(e.target.value))} /></div>
-          <div className="studio-setting"><span>{t('Physical registers')}</span><input className="studio-small-number" aria-label={t('Physical registers')} type="number" min="1" value={config.phyRegs} onChange={e => numberField('phyRegs', Number(e.target.value))} /></div>
-          <div className="studio-separator" />
-          {isOryukdo ? <label className="studio-setting"><span>LSQ</span><select aria-label={t('LSQ implementation shortcut')} value={config.lsqMode ?? 'builtin'} onChange={e => patch({ lsqMode: e.target.value as 'builtin' | 'custom' })}><option value="builtin">{t('Built-in LSQ')}</option><option value="custom">{t('User LSQ RTL')}</option></select></label> : <label className="studio-setting studio-switch-row"><span>LSQ</span><input type="checkbox" checked={!!config.enableMemoryOrder} onChange={e => patch({ enableMemoryOrder: e.target.checked })} /><span className="studio-switch" /></label>}
-          <div className="studio-setting"><span>{t('Precise recovery')}</span><strong className={isOryukdo ? 'studio-green' : 'studio-muted'}>{isOryukdo ? t('ON') : t('OFF')}</strong></div>
-        </div>
         <div className="studio-profile-check"><strong>{t('PROFILE CHECK')}</strong><span>{displayError ?? t('Ports and widths consistent')}</span></div>
       </aside>
 
       <div className="studio-workspace">
-        {section === 'decoder' ? <div className="studio-decoder-page">
+        {section === 'architecture' || section === 'execution' ? <>
+          <Architecture key={config.platform} ko={language === 'ko'} error={displayError}
+            {...{ config, onConfigChange, decoderConfig, onDecoderChange, instructions }} />
+          <div className="studio-export-summary"><span className="studio-eyebrow">{t('Files to export')}</span><strong>top.sv &nbsp; {!externalDecode && 'decoder.sv　'} RTL/</strong><small>{t('The ZIP contains the selected Gen2/Gen3 top and RTL. Supply EX and memory in your project.')}</small><small>{isOryukdo ? 'VARZero/ORYUKDO · gen3' : 'VARZero/EULSUKDO · gen2'} · {sourceVersions[isOryukdo ? 'oryukdo' : 'eulsukdo'].commit.slice(0, 12)}</small></div>
+        </> : section === 'decoder' ? <div className="studio-decoder-page">
           <div className="studio-page-heading"><div><span className="studio-eyebrow">02 / {t('Decoder / ISA')}</span><h1>{t('Instruction source')}</h1><p>{t('Generate a decoder from your ISA settings or connect decoded signals from your own module.')}</p></div></div>
           <div className="studio-decoder-sources" role="group" aria-label={t('Instruction input mode')}>
             <button className={!externalDecode ? 'selected' : ''} aria-pressed={!externalDecode} onClick={() => patch({ decoderSource: 'generated' })}>
@@ -185,41 +161,6 @@ export function Studio(props: StudioProps) {
           {(!externalDecode || showReferenceEditor) && <DecoderCustomizer language={language} decConfig={decoderConfig} onChangeDecConfig={onDecoderChange} formats={formats} onChangeFormats={onFormatsChange} instructions={instructions} onChangeInstructions={onInstructionsChange} coresList={config.coresList} />}
         </div> : <div className="studio-main-grid">
           <main className="studio-center">
-            {section === 'architecture' && <>
-              <div className="studio-hero"><div><span className="studio-eyebrow">01 / {t('Choose platform')}</span><h1>{t('Processor configuration')}</h1><p>{t('Configure the scheduler, ISA and EX paths.')}</p></div><span className="studio-hero-badge">{isOryukdo ? 'ORYUKDO' : 'EULSUKDO'}</span></div>
-              <div className="studio-platform-grid" role="group" aria-label={t('Choose platform')}>
-                <button aria-pressed={!isOryukdo} className={!isOryukdo ? 'selected' : ''} onClick={() => changePlatform('eulsukdo')}><span>01 / EULSUKDO</span><strong>{t('Application OoO platform')}</strong><small>{t('Current Gen2 scheduler. Configure ISA and EX paths.')}</small></button>
-                <button aria-pressed={isOryukdo} className={isOryukdo ? 'selected' : ''} onClick={() => changePlatform('oryukdo')}><span>02 / ORYUKDO Gen3</span><strong>{t('CPU platform extension')}</strong><small>{t('Precise recovery')}</small></button>
-              </div>
-              <div className="studio-platform-options"><div><span className="studio-eyebrow">{t('Memory ordering')}</span><strong>{t('Load / store queue')}</strong><small>{isOryukdo ? t('Keep the built-in LSQ or replace it with your RTL.') : t('Two FIFOs; start in order and wait for completion.')}</small></div>{isOryukdo ? <label className="studio-select-label">{t('LSQ implementation')}<select aria-label={t('LSQ implementation')} value={config.lsqMode ?? 'builtin'} onChange={e => patch({ lsqMode: e.target.value as 'builtin' | 'custom' })}><option value="builtin">{t('Built-in LSQ')}</option><option value="custom">{t('User LSQ RTL')}</option></select></label> : <label className="studio-check"><input type="checkbox" checked={!!config.enableMemoryOrder} onChange={e => patch({ enableMemoryOrder: e.target.checked })} /> {t('Enable LSQ')}</label>}{(isOryukdo || config.enableMemoryOrder) && <>
-                <label className="studio-select-label">{t('Memory EX path')}<select aria-label={t('Memory EX path')} value={config.memoryCoreId ?? ''} onChange={e => patch({ memoryCoreId: e.target.value })}><option value="">{t('Select a path')}</option>{config.coresList.map(c => <option value={c.id} key={c.id}>{c.name} ({c.count})</option>)}</select></label>
-                {<label className="studio-select-label">{t('LSQ entries')}<input aria-label={t('LSQ entries')} type="number" min={config.decodeWidth} value={config.lsqEntries ?? 32} onChange={e => patch({ lsqEntries: Number(e.target.value) })} /></label>}
-                <small>{isOryukdo ? config.lsqMode === 'custom' ? t('Edit RTL/custom_lsq/oryukdo_custom_lsq.sv in the ZIP. The starter preserves built-in behavior until replaced.') : t('Memory EX completes with the original Flow ID + PC. Publish side effects only through the commit handshake.') : t('One command in flight across the selected path. Stores must report completion with rd=0 and the original Flow Window + PC.')}</small>
-              </>}</div>
-              {isOryukdo && <label className="studio-check"><input type="checkbox" checked={config.asyncPortIsolation !== false} onChange={e => patch({ asyncPortIsolation: e.target.checked })} />{language === 'ko' ? '독립 모듈 비동기 포트 격리 (CPU 내부 BRAM 피드백 연결 시 해제)' : 'Standalone asynchronous port isolation (disable for CPU BRAM feedback)'}</label>}
-              <StructureParameters language={language} config={config} onChange={onConfigChange} />
-              <div className="studio-section-heading"><span className="studio-eyebrow">{t('Live structure')}</span><small>{config.decodeWidth}D / {coreCount}I / {config.robEntries} {t('entries')}</small></div>
-              <div className="studio-pipeline">
-                <div className="studio-stages">
-                  <div className="studio-stage fetch"><small>01 {t('FETCH')}</small><strong>{isOryukdo ? t('Fetch + predictor') : 'FCL'}</strong><span>{isOryukdo ? config.predictorMode === 'external' ? t('external only') : t('static not taken') : t('flow windows')}</span></div>
-                  <div className="studio-stage decode"><small>02 {t('DECODE')}</small><strong>{t('ISA lanes')} ×{config.decodeWidth}</strong><span>{t('uop / exception')}</span></div>
-                  <div className="studio-stage rename"><small>03 {t('RENAME')}</small><strong>NEL + PRM</strong><span>{isOryukdo ? t('spec / committed') : t('physical mapping')}</span></div>
-                  <div className="studio-stage schedule"><small>04 {t('SCHEDULE')}</small><strong>IST + RS</strong><span>{isOryukdo ? t('flow tagged issue') : t('ready list issue')}</span></div>
-                  <div className="studio-stage execute"><small>05 {t('EXECUTE')}</small><strong>{t('External EX')} ×{coreCount}</strong><span>{config.coresList.map(c => `${c.name} ×${c.count}`).join(' · ')}</span></div>
-                </div>
-                <div className="studio-return-path"><div className="studio-stage memory"><small>{t('MEMORY ORDER')}</small><strong>{isOryukdo ? config.lsqMode === 'custom' ? t('User LSQ RTL') : t('Serialized LSQ') : config.enableMemoryOrder ? 'LSQ' : t('OFF')}</strong></div><div className="studio-stage frontier"><small>{isOryukdo ? t('ORDERED COMMIT') : t('Flow completion')}</small><strong>{isOryukdo ? t('Window commit') : 'FCL'}</strong></div><div className="studio-stage wbc"><small>{t('RESULT ACCEPTANCE')}</small><strong>WBC · {isOryukdo ? t('flow + PC') : t('flow + PC')}</strong></div></div>
-                <div className="studio-recovery-line">↶ {isOryukdo ? t('mispredict / exception → flush + redirect') : t('completion and register reuse')}</div>
-              </div>
-              <div className="studio-section-heading"><span className="studio-eyebrow">{t('Execution map')}</span><button className="studio-text-button" onClick={() => setSection('execution')}>{t('Edit paths →')}</button></div>
-              <div className="studio-table-wrap"><table><thead><tr><th>{t('Path')}</th><th>{t('Issue')}</th><th>{isOryukdo ? t('EX lanes') : 'WBC'}</th><th>{t('Recovery behavior')}</th></tr></thead><tbody>{config.coresList.map((core, index) => { const first = config.coresList.slice(0, index).reduce((sum, c) => sum + c.count, 0); const memory = (isOryukdo || config.enableMemoryOrder) && core.id === config.memoryCoreId; return <tr key={core.id}><td><i style={{ background: core.stroke }} />{core.name}</td><td>{core.count}</td><td>{core.count === 1 ? first : `${first}–${first + core.count - 1}`}</td><td>{memory ? isOryukdo ? t('RS → LSQ → EX; ordered side effects') : t('RS → LSQ → EX; wait for completion') : isOryukdo ? t('tagged result + flush') : t('flow completion')}</td></tr>; })}</tbody></table></div>
-              <div className="studio-export-summary"><span className="studio-eyebrow">{t('Files to export')}</span><strong>top.sv &nbsp; {!externalDecode && 'decoder.sv　'} RTL/</strong><small>{t('The ZIP contains the selected Gen2/Gen3 top and RTL. Supply EX and memory in your project.')}</small><small>{isOryukdo ? 'VARZero/ORYUKDO · gen3' : 'VARZero/EULSUKDO · gen2'} · {sourceVersions[isOryukdo ? 'oryukdo' : 'eulsukdo'].commit.slice(0, 12)}</small></div>
-            </>}
-            {section === 'execution' && <>
-              <div className="studio-page-heading"><span className="studio-eyebrow">03 / {t('EX modules')}</span><h1>{t('Execution paths')}</h1><p>{t('Each path has a decoder mapping and a fixed group of issue and WBC lanes. EX logic remains replaceable RTL.')}</p></div>
-              <div className="studio-path-list">{config.coresList.map((core, index) => { const first = config.coresList.slice(0, index).reduce((sum, c) => sum + c.count, 0); return <div className="studio-path-card" key={core.id} style={{ borderLeftColor: core.stroke }}><div className="studio-path-top"><span>{t('PATH')} {String(index).padStart(2, '0')}</span><div><button onClick={() => moveCore(index, -1)} disabled={index === 0} aria-label={`${core.name} ${t('Move up')}`}>↑</button><button onClick={() => moveCore(index, 1)} disabled={index === config.coresList.length - 1} aria-label={`${core.name} ${t('Move down')}`}>↓</button><button onClick={() => removeCore(core.id)} disabled={config.coresList.length <= 2} aria-label={`${core.name} ${t('Remove')}`}>×</button></div></div><label>{t('Name')}<input value={core.name} onChange={e => updateCore(core.id, { name: e.target.value })} /></label><label>{isOryukdo ? t('Issue lanes') : t('Issue and WBC lanes')}<input type="number" min="1" max="8" value={core.count} onChange={e => updateCore(core.id, { count: Number(e.target.value) })} /></label><small>{isOryukdo ? t('EX lanes') : 'WBC'} {core.count === 1 ? first : `${first}–${first + core.count - 1}`} · {isOryukdo ? t('EX reports Flow ID + PC completion and honors recovery.') : t('Connect the EX result and completion ports.')}</small></div>; })}</div>
-              <button className="studio-button studio-add" onClick={addCore}>{t('+ Add EX path')}</button>
-              <div className="studio-note">{t('The generator assigns issue and WBC lanes in path order. LSQ serializes all lanes of the selected memory path until completion.')}</div>
-            </>}
             {section === 'recovery' && <>
               <div className="studio-page-heading"><span className="studio-eyebrow">04 / ORYUKDO</span><h1>{t('CPU integration')}</h1><p>{t('Recovery and the predictor interface are included. Supply the CSR and trap controller in your project.')}</p></div>
               <div className="studio-form-card"><div><span className="studio-eyebrow">{t('Recovery mode')}</span><h2>{t('ORYUKDO recovery enabled')}</h2><p>{t('Flow tags, checkpoint recovery, window commit and ordered exceptions.')}</p></div><strong>{t('Included')}</strong></div>
@@ -239,7 +180,7 @@ export function Studio(props: StudioProps) {
           <aside className="studio-details">
             <span className="studio-eyebrow">{t('External modules')}</span>
             {isOryukdo && <button className="studio-socket" onClick={() => setSection('recovery')}><span className="studio-dot mint" /><strong>{t('Branch predictor')}</strong><small>{config.predictorMode === 'external' ? t('External interface; no fallback') : t('Static not taken')}</small><em>{t('request / decision / update')}</em></button>}
-            <button className="studio-socket" onClick={() => setSection('execution')}><span className="studio-dot orange" /><strong>{t('EX implementations')}</strong><small>{t('External RTL slots')} ×{coreCount}</small><em>{isOryukdo ? t('flow / accept / recovery') : t('result / completion')}</em></button>
+            <button className="studio-socket" onClick={() => openSection('execution')}><span className="studio-dot orange" /><strong>{t('EX implementations')}</strong><small>{t('External RTL slots')} ×{coreCount}</small><em>{isOryukdo ? t('flow / accept / recovery') : t('result / completion')}</em></button>
             {isOryukdo && <button className="studio-socket" onClick={() => setSection('recovery')}><span className="studio-dot violet" /><strong>{t('CSR / trap control')}</strong><small>{t('User supplied RTL')}</small><em>{t('fault / interrupt / vector / EPC')}</em></button>}
             <span className="studio-eyebrow studio-details-heading">{t('Connection checks')}</span>
             <div className="studio-checks">{checks.map(check => <div key={check.title}><span className={check.ok ? 'pass' : 'fail'}>{check.ok ? '✓' : '!'}</span>{t(check.title)}</div>)}{isOryukdo && <div><span className="pending">·</span>{t('CSR is supplied by your project')}</div>}<small>{displayError ?? t('Settings look valid · connect external modules during integration')}</small></div>
